@@ -91,7 +91,8 @@
         }
         .alert-danger { background-color: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
         .alert-success { background-color: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
-        
+        .alert-warning { background-color: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+
         .btn-submit {
             width: 100%;
             padding: 14px;
@@ -171,39 +172,54 @@
             alertBox.style.display = 'block';
         }
 
-        // معالجة تسجيل الدخول الحقيقي
+        function isSubscriptionValid(user) {
+            if (user.status === 'pending') return false;
+            if (!user.expiryDate) return false;
+            return new Date(user.expiryDate) > new Date();
+        }
+
+        // معالجة تسجيل الدخول
         loginForm.addEventListener('submit', function(e) {
             e.preventDefault();
             alertBox.style.display = 'none';
 
-            let email = document.getElementById('loginEmail').value.trim();
-            let password = passwordInput.value;
+            const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+            const password = passwordInput.value;
 
-            // سحب المستخدمين المخزنين في المتصفح
-            let users = JSON.parse(localStorage.getItem('academy_users')) || [];
+            let users = [];
+            try {
+                users = JSON.parse(localStorage.getItem('academy_users')) || [];
+            } catch {
+                users = [];
+            }
 
-            // البحث عن المستخدم بمطابقة الإيميل والباسورد
-            let user = users.find(u => u.email === email && u.password === password);
+            const user = users.find(
+                u => (u.email || '').trim().toLowerCase() === email && u.password === password
+            );
 
             submitBtn.disabled = true;
             btnText.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> جاري التحقق...';
 
             setTimeout(() => {
-                if (user) {
-                    showAlert('تم التحقق بنجاح! جاري فتح حسابك...', 'success');
-                    
-                    // حفظ بيانات المستخدم الحالي في الـ Session ليعرف السيستم من قام بالدخول
-                    localStorage.setItem('current_user', JSON.stringify(user));
-
-                    setTimeout(() => {
-                        window.location.href = 'student.html';
-                    }, 1000);
-                } else {
+                if (!user) {
                     showAlert('البريد الإلكتروني أو كلمة المرور غير صحيحة، يرجى المحاولة مجدداً.', 'danger');
                     submitBtn.disabled = false;
                     btnText.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> دخول المنصة';
+                    return;
                 }
-            }, 1000);
+
+                localStorage.setItem('current_user', JSON.stringify(user));
+
+                if (!isSubscriptionValid(user)) {
+                    showAlert('تم تسجيل الدخول، لكن اشتراكك غير مفعل أو منتهي. سيتم تحويلك لصفحة الحساب.', 'warning');
+                } else {
+                    showAlert('تم التحقق بنجاح! جاري فتح حسابك...', 'success');
+                }
+
+                setTimeout(() => {
+                    window.location.href = 'student.html';
+                }, 1000);
+            }, 600);
         });
     </script>
 </body>
