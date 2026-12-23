@@ -84,7 +84,6 @@
             cursor: pointer;
             color: var(--text-muted);
         }
-        /* مؤشر قوة الباسورد */
         .password-strength {
             height: 4px;
             width: 100%;
@@ -99,7 +98,6 @@
             width: 0;
             transition: var(--transition);
         }
-        /* التنبيهات المدمجة الاحترافية */
         .alert-box {
             padding: 12px;
             border-radius: var(--radius);
@@ -195,6 +193,7 @@
         </div>
     </div>
 
+    <script type="module" src="./firebase-config.js"></script>
     <script>
         const form = document.getElementById('realRegisterForm');
         const passwordInput = document.getElementById('regPassword');
@@ -205,7 +204,6 @@
         const submitBtn = document.getElementById('submitBtn');
         const btnText = document.getElementById('btnText');
 
-        // إظهار وإخفاء الباسورد
         document.getElementById('showPassToggle').addEventListener('click', function() {
             if (passwordInput.type === 'password') {
                 passwordInput.type = 'text';
@@ -216,28 +214,22 @@
             }
         });
 
-        // مراقبة قوة كلمة المرور أثناء الكتابة
         passwordInput.addEventListener('input', function() {
-            let val = passwordInput.value;
-            if(val.length > 0) {
-                passStrengthDiv.style.display = 'block';
-            } else {
-                passStrengthDiv.style.display = 'none';
-            }
+            const val = passwordInput.value;
+            passStrengthDiv.style.display = val.length > 0 ? 'block' : 'none';
 
-            if(val.length < 5) {
+            if (val.length < 5) {
                 strengthBar.style.width = '30%';
-                strengthBar.style.backgroundColor = '#ef4444'; // ضعيف أحمر
-            } else if(val.length >= 5 && val.length < 8) {
+                strengthBar.style.backgroundColor = '#ef4444';
+            } else if (val.length < 8) {
                 strengthBar.style.width = '60%';
-                strengthBar.style.backgroundColor = '#f59e0b'; // متوسط برتقالي
+                strengthBar.style.backgroundColor = '#f59e0b';
             } else {
                 strengthBar.style.width = '100%';
-                strengthBar.style.backgroundColor = 'var(--accent)'; // قوي أخضر
+                strengthBar.style.backgroundColor = 'var(--accent)';
             }
         });
 
-        // دالة إظهار التنبيهات الاحترافية
         function showAlert(msg, type) {
             alertBox.innerText = msg;
             alertBox.className = `alert-box alert-${type}`;
@@ -245,68 +237,93 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
-        // معالجة فورمة التسجيل الحقيقية
-        form.addEventListener('submit', function(e) {
+        function resetSubmitBtn() {
+            submitBtn.disabled = false;
+            btnText.innerHTML = '<i class="fa-solid fa-user-plus"></i> تسجيل الحساب وتفعيل الواتساب';
+        }
+
+        async function waitForDB(timeoutMs = 3000) {
+            if (window.AcademyDB?.registerUser) return window.AcademyDB;
+            return new Promise((resolve) => {
+                const timer = setTimeout(() => resolve(null), timeoutMs);
+                window.addEventListener('academy:db-ready', () => {
+                    clearTimeout(timer);
+                    resolve(window.AcademyDB || null);
+                }, { once: true });
+            });
+        }
+
+        form.addEventListener('submit', async function(e) {
             e.preventDefault();
             alertBox.style.display = 'none';
 
-            let name = document.getElementById('regName').value.trim();
-            let email = document.getElementById('regEmail').value.trim();
-            let phone = document.getElementById('regPhone').value.trim();
-            let password = passwordInput.value;
-            let confirmPassword = confirmInput.value;
+            const name = document.getElementById('regName').value.trim();
+            const email = document.getElementById('regEmail').value.trim().toLowerCase();
+            const phone = document.getElementById('regPhone').value.trim();
+            const password = passwordInput.value;
+            const confirmPassword = confirmInput.value;
 
-            // 1. فحص الاسم الثلاثي
-            if (name.split(' ').length < 3) {
+            if (name.split(/\s+/).length < 3) {
                 showAlert('برجاء إدخال الاسم ثلاثي أو رباعي على الأقل لضمان اعتماد الحساب.', 'danger');
                 return;
             }
 
-            // 2. فحص رقم الهاتف المصري
-            let phoneRegex = /^01[0125][0-9]{8}$/;
+            const phoneRegex = /^01[0125][0-9]{8}$/;
             if (!phoneRegex.test(phone)) {
                 showAlert('برجاء إدخال رقم هاتف مصري صحيح مكون من 11 رقم (010, 011, 012, 015).', 'danger');
                 return;
             }
 
-            // 3. تطابق كلمة المرور
             if (password !== confirmPassword) {
                 showAlert('كلمات المرور غير متطابقة، يرجى إعادة التحقق.', 'danger');
                 return;
             }
 
-            // تفعيل حالة التحميل اللطيفة على الزرار
             submitBtn.disabled = true;
             btnText.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> جاري تهيئة حسابك الاحترافي...';
 
-            setTimeout(() => {
-                // حفظ البيانات حقيقياً في LocalStorage للربط مع صفحة تسجيل الدخول
-                let users = JSON.parse(localStorage.getItem('academy_users')) || [];
-                
-                // التأكد إن الإيميل مش متسجل قبل كده
-                if(users.some(u => u.email === email)) {
-                    showAlert('هذا البريد الإلكتروني مسجل بالفعل، جرب تسجيل الدخول.', 'danger');
-                    submitBtn.disabled = false;
-                    btnText.innerHTML = '<i class="fa-solid fa-user-plus"></i> تسجيل الحساب وتفعيل الواتساب';
-                    return;
+            const newUser = {
+                name,
+                email,
+                phone,
+                password,
+                role: 'student',
+                status: 'pending',
+                expiryDate: null,
+                joinDate: new Date().toLocaleDateString('ar-EG')
+            };
+
+            try {
+                const db = await waitForDB();
+                if (db?.registerUser) {
+                    await db.registerUser(newUser);
+                } else {
+                    const users = JSON.parse(localStorage.getItem('academy_users')) || [];
+                    if (users.some(u => (u.email || '').trim().toLowerCase() === email)) {
+                        showAlert('هذا البريد الإلكتروني مسجل بالفعل، جرب تسجيل الدخول.', 'danger');
+                        resetSubmitBtn();
+                        return;
+                    }
+                    users.push(newUser);
+                    localStorage.setItem('academy_users', JSON.stringify(users));
                 }
 
-                // إضافة المستخدم الجديد
-                users.push({ name, email, phone, password, role: 'student' });
-                localStorage.setItem('academy_users', JSON.stringify(users));
-
-                // إظهار رسالة النجاح
                 showAlert('تم إنشاء الحساب بنجاح! جاري توجيهك لتأكيد الاشتراك عبر واتساب...', 'success');
 
-                // التوجيه التلقائي المباشر للـ WhatsApp الخاص بك
-                let msg = `مرحباً HUSSEIN ACADEMY، لقد قمت بالتسجيل في المنصة.\nالاسم: ${name}\nالبريد: ${email}\nالهاتف: ${phone}\nأرجو تفعيل الحساب لبدء مراجعة الدروس الحرة والملحقات.`;
-                let adminNumber = "201090144852";
-                
+                const msg = `مرحباً HUSSEIN ACADEMY، لقد قمت بالتسجيل في المنصة.\nالاسم: ${name}\nالبريد: ${email}\nالهاتف: ${phone}\nأرجو تفعيل الحساب لبدء مراجعة الدروس الحرة والملحقات.`;
+                const adminNumber = "201090144852";
+
                 setTimeout(() => {
                     window.location.href = `https://wa.me/${adminNumber}?text=${encodeURIComponent(msg)}`;
                 }, 1500);
-
-            }, 1200); // محاكاة وقت معالجة حقيقي آمن
+            } catch (err) {
+                if (err?.message === 'EMAIL_EXISTS') {
+                    showAlert('هذا البريد الإلكتروني مسجل بالفعل، جرب تسجيل الدخول.', 'danger');
+                } else {
+                    showAlert('تعذر حفظ الحساب في قاعدة البيانات، تأكد من إعدادات Firestore ثم أعد المحاولة.', 'danger');
+                }
+                resetSubmitBtn();
+            }
         });
     </script>
 </body>
